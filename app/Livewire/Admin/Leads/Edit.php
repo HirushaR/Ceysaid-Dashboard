@@ -132,10 +132,19 @@ class Edit extends Component
             $data['is_group_lead'] = false;
         } elseif (! empty($data['is_group_lead'])) {
             $data['is_cruise_lead'] = false;
-        } else {
-            $data['tour_id'] = null;
         }
-        $this->lead->update($data);
+        \Illuminate\Support\Facades\DB::transaction(function () use ($data) {
+            $lead = Lead::lockForUpdate()->findOrFail($this->lead->id);
+            if (! empty($data['tour_id'])) {
+                $tour = Tour::lockForUpdate()->findOrFail($data['tour_id']);
+                if ($tour->tour_type === 'custom' && $tour->leads()->whereKeyNot($lead->id)->exists()) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'tour_id' => 'This custom tour already belongs to another lead.',
+                    ]);
+                }
+            }
+            $lead->update($data);
+        });
         session()->flash('success', 'Lead updated.');
 
         return $this->redirectRoute('admin.leads.show', $this->lead, navigate: true);
@@ -157,6 +166,6 @@ class Edit extends Component
 
     public function render()
     {
-        return view('livewire.admin.leads.edit', ['platforms' => Platform::options(), 'priorities' => Priority::options(), 'serviceStatuses' => ServiceStatus::options(), 'tours' => Tour::query()->orderByDesc('departure_date')->get(), 'salesUsers' => User::query()->where('role', 'sales')->orderBy('name')->get(), 'operationUsers' => User::query()->where('role', 'operation')->orderBy('name')->get()])->layout('components.layouts.admin', ['title' => 'Edit lead']);
+        return view('livewire.admin.leads.edit', ['platforms' => Platform::options(), 'priorities' => Priority::options(), 'serviceStatuses' => ServiceStatus::options(), 'tours' => Tour::query()->where(fn ($query) => $query->where('tour_type', '!=', 'custom')->orWhereDoesntHave('leads')->orWhere('id', $this->lead->tour_id))->orderByDesc('departure_date')->get(), 'salesUsers' => User::query()->where('role', 'sales')->orderBy('name')->get(), 'operationUsers' => User::query()->where('role', 'operation')->orderBy('name')->get()])->layout('components.layouts.admin', ['title' => 'Edit lead']);
     }
 }

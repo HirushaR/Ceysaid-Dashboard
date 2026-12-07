@@ -86,7 +86,7 @@ class AdminNavigation
         if ($user->isAdmin() || $user->hasPermission('customers.view')) {
             array_unshift($operations, ['label' => 'Customers', 'route' => 'admin.customers.index', 'active' => 'admin.customers.*']);
         }
-        if ($user->isAdmin() || $user->isAccount()) {
+        if ($user->can('viewAny', \App\Models\Tour::class)) {
             $operations[] = ['label' => 'Tours', 'route' => 'admin.tours.index', 'active' => 'admin.tours.*'];
         }
         if ($user->isAdmin() || $user->isCallCenter()) {

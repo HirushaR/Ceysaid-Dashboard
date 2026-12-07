@@ -204,3 +204,53 @@ tr.cruise-lead-row {
         padding: 6px 10px;
     }
 }
+
+@layer components {
+    .tour-editor-card {
+        @apply rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-700 dark:bg-slate-900;
+    }
+
+    .tour-editor-card h2 {
+        @apply text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100;
+    }
+
+    .tour-editor .form-input {
+        @apply rounded-lg shadow-none focus:border-teal-600 focus:ring-teal-600/20;
+    }
+}
+
+.itinerary-rich-text p + p,
+.itinerary-rich-text div + div {
+    margin-top: 0.5rem;
+}
+
+.itinerary-rich-text ul,
+.itinerary-rich-text ol {
+    padding-inline-start: 1.5rem;
+}
+
+.itinerary-rich-text ul { list-style-type: disc; }
+.itinerary-rich-text ol { list-style-type: decimal; }
+
+.itinerary-row-heading {
+    display: grid;
+    grid-template-columns: 4rem minmax(0, 1fr) 1rem;
+    align-items: center;
+    gap: 0.75rem;
+    list-style: none;
+}
+
+.itinerary-row-heading::-webkit-details-marker { display: none; }
+
+.itinerary-chevron {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+    justify-self: center;
+}
+
+details[open] > .itinerary-row-heading .itinerary-chevron {
+    transform: translateY(2px) rotate(225deg);
+}

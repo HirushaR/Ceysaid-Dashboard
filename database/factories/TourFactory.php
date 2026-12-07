@@ -19,6 +19,7 @@ class TourFactory extends Factory
 
         return [
             'tour_code' => strtoupper(fake()->lexify('???')).'-'.strtoupper($departure->format('dM')).'-'.$departure->format('Y'),
+            'tour_type' => 'group_tour',
             'name' => fake()->words(3, true).' Tour',
             'departure_date' => $departure,
             'return_date' => (clone $departure)->modify('+'.fake()->numberBetween(5, 12).' days'),

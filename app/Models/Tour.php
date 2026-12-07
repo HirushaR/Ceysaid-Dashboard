@@ -13,6 +13,48 @@ class Tour extends Model
     /** @use HasFactory<\Database\Factories\TourFactory> */
     use HasFactory;
 
+    public const PLANNING_SECTIONS = [
+        'itinerary' => 'Day-by-day itinerary',
+        'flights' => 'Flights and tickets',
+        'hotels' => 'Accommodation',
+        'transport' => 'Transport and transfers',
+        'activities' => 'Activities and other services',
+        'options' => 'Optional extras',
+        'inclusions' => 'Inclusions',
+        'exclusions' => 'Exclusions',
+        'terms' => 'Payment and cancellation terms',
+    ];
+
+    private const NORMAL_PRICE_MULTIPLIER = 1.04;
+
+    public static function normalPriceFromCash(float $cashPrice): float
+    {
+        return round($cashPrice * self::NORMAL_PRICE_MULTIPLIER, 2);
+    }
+
+    public function cashPrice(): float
+    {
+        // Fixed-markup worksheets store the normal price. Earlier and manual prices store cash.
+        $price = (float) $this->package_price;
+
+        return isset($this->costing['markup_amount'])
+            ? round($price / self::NORMAL_PRICE_MULTIPLIER, 2)
+            : $price;
+    }
+
+    public function normalPrice(): float
+    {
+        return self::normalPriceFromCash($this->cashPrice());
+    }
+
+    public const TYPES = [
+        'group_tour' => 'Group tour',
+        'fixed_departure' => 'Fixed departure',
+        'custom' => 'Custom tour',
+    ];
+
+    protected $attributes = ['tour_type' => 'custom'];
+
     protected $fillable = [
         'tour_code',
         'name',
@@ -25,9 +67,13 @@ class Tour extends Model
         'status',
         'estimated_vendor_cost',
         'notes',
+        'planning_details',
+        'costing',
     ];
 
     protected $casts = [
+        'planning_details' => 'array',
+        'costing' => 'array',
         'departure_date' => 'date',
         'return_date' => 'date',
         'package_price' => 'decimal:2',
@@ -35,6 +81,15 @@ class Tour extends Model
         'status' => TourStatus::class,
         'seat_capacity' => 'integer',
     ];
+
+    public function featuredImagePath(): ?string
+    {
+        $path = $this->planning_details['featured_image'] ?? null;
+
+        return is_string($path) && preg_match('/^tour-covers\/[a-zA-Z0-9-]+\.(?:jpe?g|png)$/D', $path)
+            ? $path
+            : null;
+    }
 
     public function leads(): HasMany
     {
@@ -80,6 +135,15 @@ class Tour extends Model
     public function getExpectedSalesAttribute(): float
     {
         return round((float) $this->package_price * $this->booked_seats, 2);
+    }
+
+    public function scopeReusableSource(Builder $query, string $library): Builder
+    {
+        if ($library === 'standard') {
+            $query->whereIn('tour_type', ['group_tour', 'fixed_departure']);
+        }
+
+        return $query->open();
     }
 
     public function scopeOpen(Builder $query): Builder

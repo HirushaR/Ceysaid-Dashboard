@@ -210,6 +210,19 @@ class Lead extends Model
         return $query->whereBetween('created_at', [$startDate, $endDate]);
     }
 
+    public function scopeForSalesTourEditing(Builder $query, User $user): Builder
+    {
+        return $query->where(function (Builder $owned) use ($user) {
+            $owned->where('created_by', $user->id)
+                ->orWhere(function (Builder $travel) use ($user) {
+                    $travel->excludingOtherLeads();
+                    if (! $user->isManager()) {
+                        $travel->where('assigned_to', $user->id);
+                    }
+                });
+        });
+    }
+
     public function scopeBySalesUser($query, $userId)
     {
         return $query->where('assigned_to', $userId);

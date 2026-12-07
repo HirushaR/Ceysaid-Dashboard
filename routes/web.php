@@ -149,8 +149,13 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function (): v
     Route::get('/customers/create', CustomerCreate::class)->name('customers.create');
     Route::get('/customers/{customer}/edit', CustomerEdit::class)->name('customers.edit');
     Route::get('/customers/{customer}', CustomerShow::class)->name('customers.show');
+    Route::get('/leads/{lead}/tour-builder', \App\Livewire\Admin\Tours\ChooseSource::class)->name('leads.tour-builder');
     Route::get('/tours', TourIndex::class)->name('tours.index');
+    Route::get('/tours/destinations', \App\Livewire\Admin\Tours\Destinations::class)->name('tours.destinations');
+    Route::get('/tours/choose-source', \App\Livewire\Admin\Tours\ChooseSource::class)->name('tours.choose-source');
     Route::get('/tours/create', TourCreate::class)->name('tours.create');
+    Route::get('/tours/{tour}/cover', [\App\Http\Controllers\TourPackController::class, 'cover'])->name('tours.cover');
+    Route::get('/tours/{tour}/pack', \App\Http\Controllers\TourPackController::class)->name('tours.pack');
     Route::get('/tours/{tour}/edit', TourEdit::class)->name('tours.edit');
     Route::get('/tours/{tour}', TourShow::class)->name('tours.show');
     Route::get('/arrivals', TravelScheduleIndex::class)->defaults('mode', 'arrivals')->name('arrivals.index');

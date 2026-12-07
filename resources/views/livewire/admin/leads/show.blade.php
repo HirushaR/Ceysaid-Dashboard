@@ -36,6 +36,10 @@
         </div>
     </section>
 
+    @can('planForLead', [\App\Models\Tour::class, $lead])
+        <a href="{{ route('admin.leads.tour-builder', $lead) }}" class="btn-primary">Plan tour</a>
+    @endcan
+
     <nav class="admin-tabs" aria-label="Lead sections">
         @foreach(['overview'=>'Overview','requirements'=>'Requirements','conversations'=>'Conversations','quotes'=>'Quotes','files'=>'Files','operations'=>'Operations','finance'=>'Finance','activity'=>'Activity'] as $key=>$label)
             <button @click="tab='{{ $key }}'" :class="tab==='{{ $key }}' ? 'admin-tab-active' : ''" class="admin-tab">{{ $label }}</button>
@@ -53,7 +57,17 @@
                     <div><dt>Destination</dt><dd>{{ $lead->destination ?: 'Not set' }}</dd></div>
                     <div><dt>Lead type</dt><dd>{{ $lead->is_group_lead ? 'Group' : ($lead->is_cruise_lead ? 'Cruise' : 'Standard') }}</dd></div>
                     <div><dt>Tour reference</dt><dd>{{ $lead->tour ?: 'Not set' }}</dd></div>
-                    <div><dt>Linked tour</dt><dd>{{ $lead->tourMaster?->tour_code ? $lead->tourMaster->tour_code.' · '.$lead->tourMaster->name : 'Not linked' }}</dd></div>
+                    <div><dt>Linked tour</dt><dd>
+                        @if($linkedTour = $lead->tourMaster)
+                            @can('view', $linkedTour)
+                                <a class="table-link" href="{{ route('admin.tours.show', $linkedTour) }}">{{ $linkedTour->tour_code }} · {{ $linkedTour->name }}</a>
+                            @else
+                                {{ $linkedTour->tour_code }} · {{ $linkedTour->name }}
+                            @endcan
+                        @else
+                            Not linked
+                        @endif
+                    </dd></div>
                     <div><dt>Source</dt><dd class="capitalize">{{ $lead->platform ?: 'Not set' }}</dd></div>
                     <div><dt>Travel dates</dt><dd>{{ $lead->arrival_date?->format('d M Y') ?? 'Not set' }} – {{ $lead->depature_date?->format('d M Y') ?? 'Not set' }}</dd></div>
                     <div><dt>Duration</dt><dd>{{ $lead->number_of_days ? $lead->number_of_days.' days' : 'Not set' }}</dd></div>

@@ -28,9 +28,7 @@
                     <div><label class="form-label">Children</label><input wire:model="number_of_children" type="number" min="0" class="form-input"></div>
                     <div><label class="form-label">Infants</label><input wire:model="number_of_infants" type="number" min="0" class="form-input"></div>
                     <div class="flex items-end gap-5 pb-3"><label class="flex gap-2 text-sm"><input wire:model.live="is_group_lead" type="checkbox"> Group</label><label class="flex gap-2 text-sm"><input wire:model.live="is_cruise_lead" type="checkbox"> Cruise</label></div>
-                    @if($is_group_lead)
-                        <div class="sm:col-span-2"><label class="form-label">Linked tour</label><select wire:model="tour_id" class="form-input"><option value="">Select tour</option>@foreach($tours as $tourOption)<option value="{{ $tourOption->id }}">{{ $tourOption->tour_code }} · {{ $tourOption->name }} · {{ $tourOption->departure_date->format('d M Y') }}</option>@endforeach</select></div>
-                    @endif
+                        <div class="sm:col-span-2"><label class="form-label">Linked tour</label><select wire:model="tour_id" class="form-input"><option value="">Select tour</option>@foreach($tours as $tourOption)<option value="{{ $tourOption->id }}">{{ $tourOption->tour_code }} · {{ $tourOption->name }} · {{ $tourOption->departure_date->format('d M Y') }}</option>@endforeach</select>@error('tour_id')<p class="form-error">{{ $message }}</p>@enderror @if(auth()->user()->isAdmin() && !$lead->tour_id)<a class="table-link" href="{{ route('admin.leads.tour-builder', $lead) }}">Plan tour</a>@endif</div>
                 </div>
             </section>
         @endif

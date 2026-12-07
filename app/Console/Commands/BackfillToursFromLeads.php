@@ -67,6 +67,7 @@ class BackfillToursFromLeads extends Command
                 ['tour_code' => $tourCode],
                 [
                     'name' => $name,
+                    'tour_type' => 'group_tour',
                     'departure_date' => $departure,
                     'package_price' => 0,
                     'currency' => 'LKR',

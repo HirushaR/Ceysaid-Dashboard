@@ -4,6 +4,7 @@ namespace App\Enums;
 
 enum TourStatus: string
 {
+    case Draft = 'draft';
     case Open = 'open';
     case SoldOut = 'sold_out';
     case Departed = 'departed';
@@ -12,6 +13,7 @@ enum TourStatus: string
     public function label(): string
     {
         return match ($this) {
+            self::Draft => 'Draft',
             self::Open => 'Open',
             self::SoldOut => 'Sold Out',
             self::Departed => 'Departed',

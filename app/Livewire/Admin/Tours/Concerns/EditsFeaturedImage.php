@@ -27,9 +27,9 @@ trait EditsFeaturedImage
         ];
     }
 
-    protected function saveWithFeaturedImage(Closure $save, ?string $sourcePath = null): void
+    protected function saveWithFeaturedImage(Closure $save, ?string $sourcePath = null, string $sourceDisk = 's3'): void
     {
-        $disk = Storage::disk('local');
+        $disk = Storage::disk('s3');
         $newPath = null;
 
         if ($this->featuredImage) {
@@ -37,11 +37,21 @@ trait EditsFeaturedImage
                 $path = 'tour-covers/'.Str::uuid().'.jpg';
                 $newPath = $disk->put($path, $this->convertAvifToJpeg()) ? $path : false;
             } else {
-                $newPath = $this->featuredImage->store('tour-covers', 'local');
+                $newPath = $this->featuredImage->store('tour-covers', 's3');
             }
-        } elseif (! $this->removeFeaturedImage && $sourcePath && $disk->exists($sourcePath)) {
-            $copyPath = 'tour-covers/'.Str::uuid().'.'.pathinfo($sourcePath, PATHINFO_EXTENSION);
-            $newPath = $disk->copy($sourcePath, $copyPath) ? $copyPath : false;
+        } elseif (! $this->removeFeaturedImage && $sourcePath) {
+            $source = Storage::disk($sourceDisk);
+            if ($source->exists($sourcePath)) {
+                $copyPath = 'tour-covers/'.Str::uuid().'.'.pathinfo($sourcePath, PATHINFO_EXTENSION);
+                $stream = $source->readStream($sourcePath);
+                try {
+                    $newPath = is_resource($stream) && $disk->put($copyPath, $stream) ? $copyPath : false;
+                } finally {
+                    if (is_resource($stream)) {
+                        fclose($stream);
+                    }
+                }
+            }
         }
 
         if ($newPath === false) {

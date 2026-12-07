@@ -10,6 +10,7 @@
         h2 { background: #ffdc72; color: #171717; font-size: 10pt; text-transform: uppercase; padding: 4pt 6pt; margin: 9pt 0 0; page-break-after: avoid; }
         p { margin: 0 0 4pt; }
         .photo-cover { position: relative; width: 595.28pt; height: 297pt; margin: -25pt -36pt 0; overflow: hidden; }
+        .uploaded-cover-photo { position: absolute; display: block; }
         .cover-photo { display: block; width: 100%; height: 100%; }
         .destination-cover { background-color: #163e58; background-repeat: no-repeat; background-size: cover; background-position: center 47%; }
         .cover-headline { position: absolute; top: 17pt; left: 24pt; color: #fff; font-family: Helvetica, sans-serif; font-size: 67pt; font-weight: bold; line-height: 0.98; }
@@ -66,10 +67,23 @@
         $bangkok = ! $china && (preg_match('/\bbangkok\b/i', $tour->name.' '.$destination)
             || preg_match('/^\d*BKK(?=\d|[-\s]|$)/i', $tour->tour_code));
         $featuredPath = $tour->featuredImagePath();
-        $storage = \Illuminate\Support\Facades\Storage::disk('local');
-        $coverFile = $featuredPath && $storage->exists($featuredPath)
-            ? $storage->path($featuredPath)
-            : ($china ? public_path('images/tour-covers/china.jpg') : null);
+        $featuredBytes = $featuredPath
+            ? \Illuminate\Support\Facades\Storage::disk($tour->featuredImageDisk())->get($featuredPath)
+            : null;
+        $featuredDimensions = $featuredBytes ? @getimagesizefromstring($featuredBytes) : false;
+        $featuredCover = null;
+        if ($featuredDimensions) {
+            [$width, $height] = $featuredDimensions;
+            $scale = max(595.28 / $width, 297 / $height);
+            $featuredCover = [
+                'src' => 'data:'.$featuredDimensions['mime'].';base64,'.base64_encode($featuredBytes),
+                'width' => $width * $scale,
+                'height' => $height * $scale,
+                'left' => (595.28 - $width * $scale) / 2,
+                'top' => (297 - $height * $scale) * 0.47,
+            ];
+        }
+        $coverFile = $china && !$featuredCover ? public_path('images/tour-covers/china.jpg') : null;
         $coverTitle = $china ? 'China' : ($destination ?: ($bangkok ? 'Bangkok' : ''));
         $coverFontSize = mb_strlen($coverTitle) > 16 ? 32 : (mb_strlen($coverTitle) > 10 ? 46 : 67);
         $nights = $tour->departure_date && $tour->return_date
@@ -78,8 +92,12 @@
     @endphp
 
 
-    @if($coverFile)
-        <div class="photo-cover destination-cover" style="background-image: url('{{ $coverFile }}')">
+    @if($featuredCover || $coverFile)
+        <div class="photo-cover destination-cover" @if($coverFile) style="background-image: url('{{ $coverFile }}')" @endif>
+            @if($featuredCover)
+                <img class="uploaded-cover-photo" alt="" src="{{ $featuredCover['src'] }}"
+                     style="width: {{ $featuredCover['width'] }}pt; height: {{ $featuredCover['height'] }}pt; left: {{ $featuredCover['left'] }}pt; top: {{ $featuredCover['top'] }}pt;">
+            @endif
             @if(filled($coverTitle))
                 <div class="cover-headline" style="font-size: {{ $coverFontSize }}pt"><strong>Explore<br>{{ $coverTitle }}</strong></div>
             @endif
@@ -95,7 +113,7 @@
         </div>
     @endif
 
-    <div @class(['summary', 'photo-summary' => $coverFile || $bangkok])>
+    <div @class(['summary', 'photo-summary' => $featuredCover || $coverFile || $bangkok])>
         <h1>{{ $tour->name }}</h1>
         <p>
             @if($nights !== null && $nights >= 0)

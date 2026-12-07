@@ -72,7 +72,7 @@ class Create extends Component
             $this->currency = $source->currency;
             $this->planning_details = $source->planning_details ?? [];
             $this->loadItinerary();
-            unset($this->planning_details['valid_until'], $this->planning_details['featured_image']);
+            unset($this->planning_details['valid_until'], $this->planning_details['featured_image'], $this->planning_details['featured_image_disk']);
             if (! empty($this->planning_details['flight_rows'])) {
                 $this->planning_details['flight_rows'] = array_map(
                     fn (array $flight) => array_replace($flight, ['date' => null]),
@@ -116,7 +116,7 @@ class Create extends Component
         $tour->source_tour_id = $source?->id;
         $this->saveWithFeaturedImage(function (?string $cover) use ($tour) {
             if ($cover) {
-                $tour->planning_details = array_merge($tour->planning_details ?? [], ['featured_image' => $cover]);
+                $tour->planning_details = array_merge($tour->planning_details ?? [], ['featured_image' => $cover, 'featured_image_disk' => 's3']);
             }
 
             DB::transaction(function () use ($tour) {
@@ -136,7 +136,7 @@ class Create extends Component
                 $tour->save();
                 $lead->update(['tour_id' => $tour->id]);
             });
-        }, $source?->featuredImagePath());
+        }, $source?->featuredImagePath(), $source?->featuredImageDisk() ?? 's3');
         session()->flash('success', 'Tour created.');
 
         return $this->redirectRoute('admin.tours.edit', $tour, navigate: true);

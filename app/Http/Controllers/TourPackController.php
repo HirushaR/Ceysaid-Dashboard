@@ -14,11 +14,11 @@ class TourPackController extends Controller
     {
         Gate::authorize('view', $tour);
         $path = $tour->featuredImagePath();
-        $disk = Storage::disk('local');
+        $disk = Storage::disk($tour->featuredImageDisk());
 
         abort_unless($path && $disk->exists($path), 404);
 
-        return response()->file($disk->path($path), ['Cache-Control' => 'private, no-store']);
+        return $disk->response($path, headers: ['Cache-Control' => 'private, no-store']);
     }
 
     public function __invoke(Tour $tour)

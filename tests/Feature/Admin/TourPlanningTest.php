@@ -457,7 +457,7 @@ class TourPlanningTest extends TestCase
 
     public function test_tour_featured_image_can_be_uploaded_copied_and_removed(): void
     {
-        $disk = \Illuminate\Support\Facades\Storage::fake('local');
+        $disk = \Illuminate\Support\Facades\Storage::fake('s3');
         $admin = User::factory()->create(['role' => 'admin']);
         $this->actingAs($admin);
 
@@ -470,10 +470,11 @@ class TourPlanningTest extends TestCase
         $tour = Tour::sole();
         $path = $tour->featuredImagePath();
         $this->assertNotNull($path);
+        $this->assertSame('s3', $tour->featuredImageDisk());
         $disk->assertExists($path);
         $coverUrl = route('admin.tours.cover', $tour);
         $this->get($coverUrl)->assertOk();
-        $this->view('pdf.tour-pack', ['tour' => $tour])->assertSee($disk->path($path));
+        $this->view('pdf.tour-pack', ['tour' => $tour])->assertSee('data:image/jpeg;base64,');
 
         $this->actingAs(User::factory()->create(['role' => 'sales']))->get($coverUrl)->assertForbidden();
         $this->actingAs($admin);
@@ -500,7 +501,7 @@ class TourPlanningTest extends TestCase
             $this->markTestSkipped('AVIF conversion requires GD with AVIF support or FFmpeg.');
         }
 
-        $disk = \Illuminate\Support\Facades\Storage::fake('local');
+        $disk = \Illuminate\Support\Facades\Storage::fake('s3');
         $this->actingAs(User::factory()->create(['role' => 'admin']));
 
         Livewire::test(Create::class)

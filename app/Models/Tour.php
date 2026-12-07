@@ -91,6 +91,11 @@ class Tour extends Model
             : null;
     }
 
+    public function featuredImageDisk(): string
+    {
+        return ($this->planning_details['featured_image_disk'] ?? null) === 's3' ? 's3' : 'local';
+    }
+
     public function leads(): HasMany
     {
         return $this->hasMany(Lead::class);

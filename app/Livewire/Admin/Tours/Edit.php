@@ -53,7 +53,7 @@ class Edit extends Component
         $this->package_price = $this->tour->cashPrice();
         $this->loadCosting($this->tour->costing);
         $this->planning_details = $this->tour->planning_details ?? [];
-        unset($this->planning_details['featured_image']);
+        unset($this->planning_details['featured_image'], $this->planning_details['featured_image_disk']);
         $this->loadItinerary();
         $this->notes = $this->tour->notes ?? '';
         $this->status = $this->tour->status->value;
@@ -91,25 +91,29 @@ class Edit extends Component
         }
         unset($data['featuredImage'], $data['removeFeaturedImage']);
         $data = $this->applyItinerary($data);
-        $this->saveWithFeaturedImage(function (?string $newCover) use ($data) {
-            $oldCover = DB::transaction(function () use ($data, $newCover) {
+        $removedCover = null;
+        $this->saveWithFeaturedImage(function (?string $newCover) use ($data, &$removedCover) {
+            $removedCover = DB::transaction(function () use ($data, $newCover) {
                 $tour = Tour::lockForUpdate()->findOrFail($this->tour->id);
                 Gate::authorize('update', $tour);
                 $oldCover = $tour->featuredImagePath();
+                $oldDisk = $tour->featuredImageDisk();
                 $cover = $newCover ?? ($this->removeFeaturedImage ? null : $oldCover);
 
                 if ($cover) {
                     $data['planning_details']['featured_image'] = $cover;
+                    $data['planning_details']['featured_image_disk'] = $newCover ? 's3' : $oldDisk;
                 }
                 $tour->update($data);
 
-                return $cover !== $oldCover ? $oldCover : null;
+                return $oldCover && $cover !== $oldCover ? [$oldCover, $oldDisk] : null;
             });
-
-            if ($oldCover) {
-                Storage::disk('local')->delete($oldCover);
-            }
         });
+
+        if ($removedCover) {
+            [$path, $disk] = $removedCover;
+            Storage::disk($disk)->delete($path);
+        }
         session()->flash('success', 'Tour updated.');
 
         return $this->redirectRoute($operations ? 'admin.tours.edit' : 'admin.tours.show', $this->tour, navigate: true);

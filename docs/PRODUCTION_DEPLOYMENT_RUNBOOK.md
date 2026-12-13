@@ -2,6 +2,8 @@
 
 This runbook deploys the Laravel application to the Ubuntu server at `/var/www/Ceysaid-Dashboard`.
 
+For tour planning and S3 cover storage, use the [tour release migration plan](#tour-release-migration-plan). The numbered steps below record the earlier finance release.
+
 For the finance release described in `FINANCE_ENHANCEMENT_SCOPE.md`:
 
 - Git branch: `codex/ui-redesign`
@@ -463,3 +465,55 @@ Rollback required: Yes / No
 Notes:
 ```
 
+
+## Tour release migration plan
+
+Release candidate `a942eb8` on `codex/ui-redesign` includes tour planning, lead links, destination management, customer PDFs, and private S3 cover storage. Verify the production checkout, SSH host identity, and the published release SHA before the maintenance window. The production application path recorded in this runbook is `/var/www/Ceysaid-Dashboard`.
+
+### 1. Verify the release and rehearse
+
+- Fetch the release branch and verify the exact commit to deploy. Record the current production SHA for rollback. Resolve any production-only changes before switching releases.
+- Run `php artisan test`, `composer check-platform-reqs`, and a clean Vite build with `npm ci --include=optional && npm run build`. Build from the exact candidate and deploy its manifest with the matching assets. Include the tour-cover assets, logo corner, and customer language notice under `public/images`.
+- Restore a recent production MySQL backup into staging. Record starting counts for tours, linked leads, invoices linked to tours, destination options where present, and featured-image references where present. Run the pending migrations in staging and confirm the same tours, lead links, and invoice links are present afterwards.
+- Verify the web PHP runtime accepts JPEG and PNG cover uploads of up to 5 MB. For AVIF, confirm GD has `imagecreatefromavif` or that `ffmpeg` is available on the web application's PATH. Verify upload limits on PHP, Livewire, and the web server permit the allowed file size.
+- Confirm the production application's named `s3` disk points to the intended bucket and region. The application uses its usual AWS credentials. Keep `tour-covers/` private and verify the app identity can write, read, and delete a test object in that prefix. Clear the probe afterwards. The default filesystem setting does not determine tour-cover storage.
+- Verify database and application-file backups, including `storage/app/private/tour-covers` if present. Record the referenced S3 cover keys and confirm they are recoverable through bucket versioning or backup if covers are already in use.
+
+### 2. Review pending migrations and destination data
+
+Run `php artisan migrate:status` from the release checkout and compare it with the staged rehearsal. Expected tour migrations appear in this order.
+
+| Migration | Effect |
+|---|---|
+| `2026_12_02_000001_add_planning_details_to_tours` | Adds nullable `planning_details` and a nullable `source_tour_id` referencing the source tour. |
+| `2026_12_07_000001_add_costing_to_tours` | Adds nullable `costing`. |
+| `2026_12_07_000002_create_tour_destinations_table` | Creates the destination catalogue and imports destination values already present in tour planning details. |
+| `2026_12_07_000003_default_tour_type_to_custom` | Changes the database default for new tours to `custom`. Existing tour types are preserved. |
+
+The branch also contains the earlier vendor opening balance and accounting pilot migrations. If either is pending in production, confirm that it is included in the approved release scope and tested in staging before running the full migration command. If the deployment must cover Tours alone, prepare and rehearse a release commit with that scope before switching production.
+
+The eight destination options and tour mappings entered in local MySQL were data changes. If production has blank destination fields, use **Tours → Manage destinations** to add the approved names and assign them to the matching production tours. The local catalogue contains Cambodia, China, Indonesia, Japan, Singapore, Thailand, Türkiye, and Vietnam. Match individual records by verified tour code and ID, and review conflicting lead destinations or cruise routes before assigning them. Record the number mapped and the list left for review. Preserve any destination already saved on a production tour.
+
+### 3. Deploy during the maintenance window
+
+1. Turn on maintenance mode and pause scheduled jobs, workers, and other writers that can update the affected tables. Take and verify the final database backup and record the pre-release SHA and backup locations.
+2. Switch to the approved release, install dependencies with `composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction`, and publish the matching Vite assets. Preserve production environment and storage.
+3. Run the reviewed pending migrations with `php artisan migrate --force`. Run `php artisan migrate:status` afterwards to confirm the four tour migrations ran. Confirm `tours.planning_details`, `tours.source_tour_id`, `tours.costing`, and `tour_destinations` are present and the new tour type default is `custom`.
+4. Refresh the application caches with `php artisan optimize:clear` and the site's normal cache commands. Reload the active PHP service as needed and restart queue workers against the new release.
+5. Reconcile tour, lead-link, and invoice-link counts against the baseline. Apply the reviewed destination mappings if needed. Complete the smoke checks through the maintenance bypass or staging-equivalent smoke environment before wider access. Reopen with `php artisan up` and check the public login and server logs.
+
+New featured images are written to `tour-covers/` on the named S3 disk. If production already has legacy local covers, the deployed code continues to read them. For a separate storage migration, copy each referenced local file to S3, verify the bytes, and then switch that tour's `featured_image_disk` to `s3`. Retain the local originals until PDF and CRM previews are verified.
+
+### 4. Verify the release
+
+- **Admin or Accounts** can create a tour that defaults to Custom, copy an Open tour, edit the copy, and preview and download the customer PDF. Verify the source tour still has its original details.
+- **Operations** can browse all tours through the Tours workspace and copy an Open tour from an assigned lead. **Sales** can edit tours linked to leads they manage. Test one unrelated tour to confirm Sales access is denied.
+- Verify the PDF includes the uploaded cover, hotel and flight tables, and the bordered day-by-day itinerary. Check that cash of LKR 110,400.00 displays next to normal price of LKR 114,816.00. Confirm the PDF omits internal costing. Use a disposable tour for cover upload, replacement, and removal checks.
+- Verify an existing linked invoice and vendor bill still load. If the release includes the pending accounting migrations, complete the finance smoke checks as well.
+
+### 5. Roll back safely
+
+- If a migration, tour route, or PDF smoke check fails, keep or re-enter maintenance mode and pause writes. Record the error and migration status. On MySQL, check the actual schema before retrying a partially applied migration.
+- Restore the prior code and its matching dependencies and assets first if the earlier release is compatible with the new schema. Keep the additive columns, destination data, and S3 objects available so work can be recovered. Refresh caches, reload the active PHP service and workers, and verify the earlier release before reopening.
+- Treat schema rollback as a separate recovery step. Dropping the new JSON columns or destination table deletes saved tour details. If code-only rollback is insufficient, take a fresh backup of the failed state and rehearse the restore before changing production. Reconcile any records created after cutover before restoring the pre-release snapshot. Preserve S3 covers and local originals until database recovery is verified.
+- Record the release SHA, backup paths, completed migrations, destination counts, S3 and PDF smoke results, and any rollback actions.

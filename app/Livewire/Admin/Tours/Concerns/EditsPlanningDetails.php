@@ -12,14 +12,46 @@ trait EditsPlanningDetails
 
     public array $costing = [];
 
+    public function costingCurrencies(): array
+    {
+        return [
+            'USD' => 'US Dollar',
+            'LKR' => 'Sri Lankan Rupee',
+            'THB' => 'Thai Baht',
+            'CNY' => 'Chinese Yuan',
+            'JPY' => 'Japanese Yen',
+            'SGD' => 'Singapore Dollar',
+            'MYR' => 'Malaysian Ringgit',
+            'IDR' => 'Indonesian Rupiah',
+            'VND' => 'Vietnamese Dong',
+            'INR' => 'Indian Rupee',
+            'AED' => 'UAE Dirham',
+            'EUR' => 'Euro',
+            'GBP' => 'British Pound',
+            'AUD' => 'Australian Dollar',
+            'NZD' => 'New Zealand Dollar',
+            'CAD' => 'Canadian Dollar',
+            'KRW' => 'South Korean Won',
+            'HKD' => 'Hong Kong Dollar',
+            'TRY' => 'Turkish Lira',
+        ];
+    }
+
+    public function costingRateCurrencies(): array
+    {
+        $used = array_column($this->costing['lines'] ?? [], 'currency');
+
+        return array_values(array_intersect(array_diff(array_keys($this->costingCurrencies()), ['LKR']), $used));
+    }
+
     public function addCostComponent(): void
     {
         if ($this->costing === []) {
-            $this->costing = ['lines' => [], 'fx' => null, 'markup_amount' => 0, 'confirmed' => false];
+            $this->costing = ['lines' => [], 'exchange_rates' => [], 'markup_amount' => 0, 'confirmed' => false];
         }
         if (count($this->costing['lines']) < 50) {
             $this->costing['confirmed'] = false;
-            $this->costing['lines'][] = ['description' => '', 'rate' => null];
+            $this->costing['lines'][] = ['description' => '', 'rate' => null, 'currency' => 'USD'];
         }
     }
 
@@ -58,6 +90,11 @@ trait EditsPlanningDetails
     protected function loadCosting(?array $costing): void
     {
         $this->costing = $costing ?? [];
+        if ($this->costing !== []) {
+            $this->costing['lines'] = array_map(fn (array $line) => $line + ['currency' => 'USD'], $this->costing['lines'] ?? []);
+            $this->costing['exchange_rates'] ??= array_filter(['USD' => $this->costing['fx'] ?? null]);
+            unset($this->costing['fx']);
+        }
         if (array_key_exists('markup', $this->costing)) {
             $this->costing['markup_amount'] ??= round($this->supplierCostPerPerson($this->costing) * (float) $this->costing['markup'] / 100, 2);
             unset($this->costing['markup']);
@@ -66,9 +103,12 @@ trait EditsPlanningDetails
 
     private function supplierCostPerPerson(array $costing): float
     {
-        $usd = collect($costing['lines'] ?? [])->sum(fn ($line) => (float) ($line['rate'] ?? 0));
+        return round(collect($costing['lines'] ?? [])->sum(function ($line) use ($costing) {
+            $currency = $line['currency'] ?? 'USD';
+            $exchangeRate = $currency === 'LKR' ? 1 : (float) ($costing['exchange_rates'][$currency] ?? 0);
 
-        return round($usd * (float) ($costing['fx'] ?? 0), 2);
+            return (float) ($line['rate'] ?? 0) * $exchangeRate;
+        }), 2);
     }
 
     protected function applyCosting(array $data): array
@@ -79,6 +119,9 @@ trait EditsPlanningDetails
             return $data;
         }
 
+        $data['costing']['exchange_rates'] = array_intersect_key(
+            $data['costing']['exchange_rates'] ?? [], array_flip($this->costingRateCurrencies()),
+        );
         $totals = $this->costingTotals(1);
         $data['currency'] = 'LKR';
         $data['package_price'] = $totals['sell'];
@@ -127,12 +170,14 @@ trait EditsPlanningDetails
 
         return [
             'planning_details' => ['array:'.implode(',', [...$textSections, 'destination', 'valid_until', 'hotel_rows', 'flight_rows', 'fit_terms'])],
-            'costing' => ['array:lines,fx,markup_amount,confirmed'],
-            'costing.lines' => ['required_with:costing.fx', 'array', 'max:50'],
-            'costing.lines.*' => ['array:description,rate'],
+            'costing' => ['array:lines,exchange_rates,markup_amount,confirmed'],
+            'costing.lines' => ['array', 'max:50'],
+            'costing.lines.*' => ['array:description,rate,currency'],
             'costing.lines.*.description' => ['required', 'string', 'max:255'],
             'costing.lines.*.rate' => ['required', 'numeric', 'between:0,100000'],
-            'costing.fx' => ['required_with:costing.lines', 'numeric', 'between:0.01,10000'],
+            'costing.lines.*.currency' => ['required', Rule::in(array_keys($this->costingCurrencies()))],
+            'costing.exchange_rates' => ['array:'.implode(',', array_diff(array_keys($this->costingCurrencies()), ['LKR']))],
+            ...array_fill_keys(array_map(fn ($currency) => 'costing.exchange_rates.'.$currency, $this->costingRateCurrencies()), ['required', 'numeric', 'between:0.000001,10000']),
             'costing.markup_amount' => ['required_with:costing.lines', 'numeric', 'decimal:0,2', 'between:0,500000000000'],
             'costing.confirmed' => ['boolean'],
             'planning_details.destination' => ['nullable', 'string', Rule::in([...TourDestination::activeNames(), $savedDestination])],

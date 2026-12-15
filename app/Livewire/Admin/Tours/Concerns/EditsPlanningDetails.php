@@ -179,12 +179,7 @@ trait EditsPlanningDetails
             'costing.lines' => ['array', 'max:50'],
             'costing.lines.*' => ['array:description,rate,currency'],
             'costing.lines.*.description' => ['required', 'string', 'max:255'],
-            'costing.lines.*.rate' => Rule::forEach(function ($value, string $attribute) {
-                $index = explode('.', $attribute)[2];
-                $currency = $this->costing['lines'][$index]['currency'] ?? 'USD';
-
-                return ['required', 'numeric', $currency === 'LKR' ? 'between:0,999999999999.99' : 'between:0,100000'];
-            }),
+            'costing.lines.*.rate' => ['required', 'numeric', 'min:0'],
             'costing.lines.*.currency' => ['required', Rule::in(array_keys($this->costingCurrencies()))],
             'costing.exchange_rates' => ['array:'.implode(',', array_diff(array_keys($this->costingCurrencies()), ['LKR']))],
             ...array_fill_keys(array_map(fn ($currency) => 'costing.exchange_rates.'.$currency, $this->costingRateCurrencies()), ['required', 'numeric', 'between:0.000001,10000']),

@@ -395,7 +395,7 @@ class TourPlanningTest extends TestCase
             ->set('costing.exchange_rates.USD', 300)
             ->call('addCostComponent')
             ->set('costing.lines.1.description', 'Local vendor')
-            ->set('costing.lines.1.rate', 100)
+            ->set('costing.lines.1.rate', 150000)
             ->set('costing.lines.1.currency', 'THB')
             ->assertSee('THB to LKR rate')
             ->call('save')->assertHasErrors('costing.exchange_rates.THB')
@@ -405,15 +405,15 @@ class TourPlanningTest extends TestCase
             ->set('costing.lines.2.currency', 'LKR')
             ->set('costing.lines.2.rate', 150000)
             ->set('costing.markup_amount', 14000)
-            ->assertSee('261,000.00')
-            ->assertSee('271,440.00')
+            ->assertSee('1,760,000.00')
+            ->assertSee('1,830,400.00')
             ->call('save')->assertHasNoErrors();
 
         $tour = Tour::sole();
-        $this->assertSame('271440.00', $tour->package_price);
+        $this->assertSame('1830400.00', $tour->package_price);
         $this->assertEquals(14000, $tour->costing['markup_amount']);
         $this->view('pdf.tour-pack', ['tour' => $tour])
-            ->assertSeeInOrder(['Cash price', 'Normal price', 'LKR 261,000.00', 'LKR 271,440.00']);
+            ->assertSeeInOrder(['Cash price', 'Normal price', 'LKR 1,760,000.00', 'LKR 1,830,400.00']);
     }
 
     public function test_operations_can_view_every_tour_and_copy_open_custom_tours_from_assigned_leads(): void

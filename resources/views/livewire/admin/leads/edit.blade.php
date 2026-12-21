@@ -24,13 +24,58 @@
                     <div><label class="form-label">Tour reference</label><input wire:model="tour" class="form-input" placeholder="Enter tour or booking reference">@error('tour')<p class="form-error">{{ $message }}</p>@enderror</div>
                     <div><label class="form-label">Arrival</label><input wire:model="arrival_date" type="date" class="form-input"></div>
                     <div><label class="form-label">Departure</label><input wire:model="depature_date" type="date" class="form-input">@error('depature_date')<p class="form-error">{{ $message }}</p>@enderror</div>
-                    <div><label class="form-label">Adults</label><input wire:model="number_of_adults" type="number" min="1" class="form-input"></div>
-                    <div><label class="form-label">Children</label><input wire:model="number_of_children" type="number" min="0" class="form-input"></div>
-                    <div><label class="form-label">Infants</label><input wire:model="number_of_infants" type="number" min="0" class="form-input"></div>
+                    <div><label class="form-label">Adults</label><input wire:model.live="number_of_adults" type="number" min="1" class="form-input"></div>
+                    <div><label class="form-label">Children</label><input wire:model.live="number_of_children" type="number" min="0" class="form-input"></div>
+                    <div><label class="form-label">Infants</label><input wire:model.live="number_of_infants" type="number" min="0" class="form-input"></div>
                     <div class="flex items-end gap-5 pb-3"><label class="flex gap-2 text-sm"><input wire:model.live="is_group_lead" type="checkbox"> Group</label><label class="flex gap-2 text-sm"><input wire:model.live="is_cruise_lead" type="checkbox"> Cruise</label></div>
-                        <div class="sm:col-span-2"><label class="form-label">Linked tour</label><select wire:model="tour_id" class="form-input"><option value="">Select tour</option>@foreach($tours as $tourOption)<option value="{{ $tourOption->id }}">{{ $tourOption->tour_code }} · {{ $tourOption->name }} · {{ $tourOption->departure_date->format('d M Y') }}</option>@endforeach</select>@error('tour_id')<p class="form-error">{{ $message }}</p>@enderror @if(auth()->user()->isAdmin() && !$lead->tour_id)<a class="table-link" href="{{ route('admin.leads.tour-builder', $lead) }}">Plan tour</a>@endif</div>
+                        <div class="sm:col-span-2"><label class="form-label">Linked tour</label><select wire:model.live="tour_id" class="form-input"><option value="">Select tour</option>@foreach($tours as $tourOption)<option value="{{ $tourOption->id }}">{{ $tourOption->tour_code }} · {{ $tourOption->name }} · {{ $tourOption->departure_date->format('d M Y') }}</option>@endforeach</select>@error('tour_id')<p class="form-error">{{ $message }}</p>@enderror @if(auth()->user()->isAdmin() && !$lead->tour_id)<a class="table-link" href="{{ route('admin.leads.tour-builder', $lead) }}">Plan tour</a>@endif</div>
                 </div>
             </section>
+            @if($tour_id)
+                <section class="panel space-y-4 p-5">
+                    <div><h2 class="text-lg font-bold">Room sharing and booking price</h2><p class="text-sm text-slate-500">Add rooms for this customer. Adult prices follow the number of adults in each room; children and infants use their own price categories.</p></div>
+                    @if($lead->booking_price_snapshot)
+                        <p class="text-sm font-medium text-slate-600">This booking has confirmed prices. Its room allocation is shown on the lead page and needs an amendment to change.</p>
+                    @else
+                    @php($selectedTour = $tours->firstWhere('id', (int) $tour_id))
+                    @if($selectedTour?->pricing_options)
+                        <div>
+                            <label class="form-label" for="selected-pricing-option">Flight and price option</label>
+                            <select id="selected-pricing-option" wire:model.live="selected_pricing_option" class="form-input">
+                                <option value="">Select an option</option>
+                                @foreach($selectedTour->pricing_options as $option)
+                                    <option value="{{ $option['id'] }}">{{ $option['name'] }}</option>
+                                @endforeach
+                            </select>
+                            @error('selected_pricing_option')<p class="form-error">{{ $message }}</p>@enderror
+                        </div>
+                    @endif
+                    @foreach($room_plan as $index => $room)
+                        <fieldset wire:key="lead-room-{{ $index }}" class="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+                            <legend class="px-2 font-semibold">Room {{ $index + 1 }}</legend>
+                            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                                <div><label class="form-label" for="room-category-{{ $index }}">Room category / notes</label><input id="room-category-{{ $index }}" wire:model="room_plan.{{ $index }}.room_category" class="form-input" placeholder="Deluxe / twin"></div>
+                                @foreach(['adults' => 'Adults', 'child_with_bed' => 'Children with bed', 'child_without_bed' => 'Children without bed', 'child_under_3' => 'Children below 3', 'infant' => 'Infants'] as $field => $label)
+                                    <div><label class="form-label" for="room-{{ $field }}-{{ $index }}">{{ $label }}</label><input id="room-{{ $field }}-{{ $index }}" wire:model.live.debounce.300ms="room_plan.{{ $index }}.{{ $field }}" type="number" min="{{ $field === 'adults' ? 1 : 0 }}" @if($field === 'adults') max="3" @endif class="form-input">@error('room_plan.'.$index.'.'.$field)<p class="form-error">{{ $message }}</p>@enderror</div>
+                                @endforeach
+                            </div>
+                            <button type="button" wire:click="removeRoom({{ $index }})" class="btn-secondary mt-3">Remove room</button>
+                        </fieldset>
+                    @endforeach
+                    <button type="button" wire:click="addRoom" class="btn-secondary">+ Add room</button>
+                    @error('room_plan')<p class="form-error">{{ $message }}</p>@enderror
+                    @error('room_plan.*')<p class="form-error">{{ $message }}</p>@enderror
+                    @if($quote = $this->roomQuote())
+                        <div class="rounded-xl bg-teal-50 p-4 dark:bg-teal-950/50">
+                            <p class="text-sm">{{ $quote['travellers'] }} travellers · {{ $quote['occupied_seats'] }} occupied seats</p>
+                            <p class="font-bold">Cash total: LKR {{ number_format($quote['cash_total'], 2) }} · Normal total: LKR {{ number_format($quote['normal_total'], 2) }}</p>
+                        </div>
+                    @elseif($room_plan)
+                        <p class="text-sm text-amber-700">Complete the room counts and tour prices to see the booking total.</p>
+                    @endif
+                    @endif
+                </section>
+            @endif
         @endif
 
         @if($this->canEditServices())

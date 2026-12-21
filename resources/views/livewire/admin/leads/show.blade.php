@@ -71,7 +71,7 @@
                     <div><dt>Source</dt><dd class="capitalize">{{ $lead->platform ?: 'Not set' }}</dd></div>
                     <div><dt>Travel dates</dt><dd>{{ $lead->arrival_date?->format('d M Y') ?? 'Not set' }} – {{ $lead->depature_date?->format('d M Y') ?? 'Not set' }}</dd></div>
                     <div><dt>Duration</dt><dd>{{ $lead->number_of_days ? $lead->number_of_days.' days' : 'Not set' }}</dd></div>
-                    <div><dt>Passengers</dt><dd>{{ $lead->booked_pax }} total · {{ (int) $lead->number_of_adults }} adults · {{ (int) $lead->number_of_children }} children · {{ (int) $lead->number_of_infants }} infants</dd></div>
+                    <div><dt>Passengers</dt><dd>{{ $lead->booked_pax }} total · {{ $lead->occupied_seats }} occupied seats · {{ (int) $lead->number_of_adults }} adults · {{ (int) $lead->number_of_children }} children · {{ (int) $lead->number_of_infants }} infants</dd></div>
                     <div><dt>Created</dt><dd>{{ $lead->created_at?->format('d M Y, g:i A') }}</dd></div>
                 </dl>
             </section>
@@ -86,7 +86,23 @@
         </aside>
     </div>
 
-    <div x-cloak x-show="tab==='requirements'" class="panel p-5"><p class="section-label">Customer and trip requirements</p><dl class="detail-grid mt-5">@foreach(['Contact'=>$lead->contact_value,'Method'=>ucfirst($lead->contact_method),'Destination'=>$lead->destination ?: 'Not set','Adults'=>$lead->number_of_adults,'Children'=>$lead->number_of_children,'Infants'=>$lead->number_of_infants,'Priority'=>ucfirst($lead->priority ?? 'medium'),'Arrival'=>$lead->arrival_date?->format('d M Y') ?? 'Not set','Departure'=>$lead->depature_date?->format('d M Y') ?? 'Not set'] as $label=>$value)<div><dt>{{ $label }}</dt><dd>{{ $value }}</dd></div>@endforeach</dl></div>
+    <div x-cloak x-show="tab==='requirements'" class="space-y-5">
+        <section class="panel p-5"><p class="section-label">Customer and trip requirements</p><dl class="detail-grid mt-5">@foreach(['Contact'=>$lead->contact_value,'Method'=>ucfirst($lead->contact_method),'Destination'=>$lead->destination ?: 'Not set','Adults'=>$lead->number_of_adults,'Children'=>$lead->number_of_children,'Infants'=>$lead->number_of_infants,'Priority'=>ucfirst($lead->priority ?? 'medium'),'Arrival'=>$lead->arrival_date?->format('d M Y') ?? 'Not set','Departure'=>$lead->depature_date?->format('d M Y') ?? 'Not set'] as $label=>$value)<div><dt>{{ $label }}</dt><dd>{{ $value }}</dd></div>@endforeach</dl></section>
+        @if($booking = $lead->booking_price_snapshot)
+            <section class="panel p-5">
+                <h2 class="text-lg font-bold">Confirmed room plan and booking price</h2>
+                <div class="mt-4 space-y-2 text-sm">
+                    @foreach($booking['rooms'] ?? [] as $index => $room)
+                        <p>Room {{ $index + 1 }}{{ !empty($room['room_category']) ? ' · '.$room['room_category'] : '' }}: {{ $room['adults'] }} adult(s), {{ $room['child_with_bed'] }} child(ren) with bed, {{ $room['child_without_bed'] }} without bed, {{ $room['child_under_3'] ?? 0 }} below 3, {{ $room['infant'] }} infant(s)</p>
+                    @endforeach
+                </div>
+                @if(!empty($booking['pricing_option_name']))<p class="mt-3 font-semibold">{{ $booking['pricing_option_name'] }}@if(!empty($booking['departure_date'])) · {{ \Illuminate\Support\Carbon::parse($booking['departure_date'])->format('d M Y') }}@endif @if(!empty($booking['return_date'])) to {{ \Illuminate\Support\Carbon::parse($booking['return_date'])->format('d M Y') }}@endif</p>@endif
+                <div class="mt-4 grid gap-2 text-sm sm:grid-cols-2">@foreach($booking['rates'] ?? [] as $category => $rate)<p>{{ \App\Models\Tour::PRICE_TIERS[$category] ?? $category }}: {{ $rate['count'] }} × LKR {{ number_format($rate['normal'], 2) }}</p>@endforeach</div>
+                <p class="mt-4 font-bold">Cash total LKR {{ number_format($booking['cash_total'], 2) }} · Normal total LKR {{ number_format($booking['normal_total'], 2) }}</p>
+                <a class="btn-secondary mt-4 inline-flex" href="{{ route('admin.invoices.create', ['lead' => $lead->id]) }}">Create invoice from booking</a>
+            </section>
+        @endif
+    </div>
     <div x-cloak x-show="tab==='conversations'" class="panel p-5"><div class="grid gap-5 lg:grid-cols-[1fr_320px]"><div><p class="section-label">Internal conversation</p><div class="mt-5 space-y-4">@forelse($lead->notes as $item)<article class="rounded-xl bg-slate-50 p-4 dark:bg-slate-800"><p class="text-sm">{{ $item->note }}</p><p class="mt-2 text-xs text-slate-500">{{ $item->user?->name }} · {{ $item->created_at->diffForHumans() }}</p></article>@empty<p class="text-sm text-slate-500">No notes yet.</p>@endforelse</div></div><form wire:submit="addNote"><label class="form-label">Add internal note</label><textarea wire:model="note" class="form-input" rows="5"></textarea>@error('note')<p class="form-error">{{ $message }}</p>@enderror<button class="btn-primary mt-3">Add note</button></form></div></div>
     <div x-cloak x-show="tab==='quotes'" class="panel p-5"><div class="flex items-center justify-between"><div><p class="section-label">Quotes</p><h2 class="mt-1 text-lg font-bold">Commercial proposals</h2></div>@if(!$lead->quote)<a class="btn-primary" href="{{ route('admin.quotes.create',['lead'=>$lead->id]) }}">+ Create quote</a>@endif</div>@if($lead->quote)<a class="mt-5 flex items-center justify-between rounded-xl border border-slate-200 p-4 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800" href="{{ route('admin.quotes.show',$lead->quote) }}"><span><strong>{{ $lead->quote->quote_number }}</strong><small class="ml-3 status-badge">{{ $lead->quote->status->label() }}</small></span><span>LKR {{ number_format($lead->quote->totalAmount(),2) }} →</span></a>@else<p class="empty-state">No quote created for this lead.</p>@endif</div>
     <div x-cloak x-show="tab==='files'" class="panel p-5"><p class="section-label">Files</p><div class="mt-5 space-y-2">@forelse($lead->attachments as $file)<div class="flex items-center justify-between rounded-xl border border-slate-200 p-3 dark:border-slate-700"><span class="text-sm font-semibold">{{ $file->original_name ?? $file->file_name ?? 'Attachment' }}</span><span class="text-xs text-slate-500">{{ $file->type }}</span></div>@empty<p class="empty-state">No files uploaded.</p>@endforelse</div></div>

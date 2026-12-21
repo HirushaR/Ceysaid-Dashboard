@@ -1,4 +1,4 @@
-<div class="tour-editor mx-auto max-w-7xl space-y-5">
+<div class="tour-editor mx-auto max-w-7xl space-y-5" x-data="{ editorTab: 'details' }">
     @php
         $canCreateTour = auth()->user()->can('create', \App\Models\Tour::class);
         $sourceUrl = $builderLead && auth()->user()->can('planForLead', [\App\Models\Tour::class, $builderLead])
@@ -18,10 +18,11 @@
         @if($sourceUrl)
             <a class="admin-tab" href="{{ $sourceUrl }}">Choose source</a>
         @endif
-        <span class="admin-tab admin-tab-active" aria-current="step">Edit and cost</span>
+        <button type="button" class="admin-tab" :class="editorTab === 'details' ? 'admin-tab-active' : ''" :aria-current="editorTab === 'details' ? 'step' : null" @click="editorTab = 'details'">Tour details</button>
+        <button type="button" class="admin-tab" :class="editorTab === 'costing' ? 'admin-tab-active' : ''" :aria-current="editorTab === 'costing' ? 'step' : null" @click="editorTab = 'costing'">Costing and prices</button>
         @if(isset($tour))
             <a class="admin-tab" href="{{ route('admin.tours.pack', [$tour, 'preview' => 1]) }}" target="_blank" rel="noopener">Preview customer PDF</a>
-            @if(!$tour->costing || !empty($tour->costing['confirmed']))
+            @if(!$tour->supplierRatesNeedConfirmation())
                 <a class="admin-tab" href="{{ route('admin.tours.pack', $tour) }}">Download tour pack</a>
             @endif
         @else
@@ -29,13 +30,14 @@
         @endif
     </nav>
 
-    <form wire:submit="save" class="space-y-6">
+    <form wire:submit="save" class="space-y-6" novalidate>
         @if($errors->any())
             <ul class="panel space-y-1 p-4 form-error" role="alert">
                 @foreach($errors->all() as $message)<li>{{ $message }}</li>@endforeach
             </ul>
         @endif
 
+        <div x-show="editorTab === 'details'" class="space-y-6">
         <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <section class="tour-editor-card space-y-4">
                 @if(!isset($tour))
@@ -127,7 +129,18 @@
 
         @include('livewire.admin.tours.partials.travel-details')
         @include('livewire.admin.tours.partials.itinerary')
-        @include('livewire.admin.tours.partials.costing')
+        </div>
+
+        <div x-cloak x-show="editorTab === 'costing'" class="space-y-6">
+            @include('livewire.admin.tours.partials.pricing-options')
+            @if(!empty($costing['lines']))
+                <details wire:ignore.self class="tour-editor-card">
+                    <summary class="cursor-pointer font-semibold">Previous shared supplier costing</summary>
+                    <p class="mt-3 text-sm text-slate-500">This is the older tour-wide calculation. New airline options use their own supplier costs and price tables above.</p>
+                    <div class="mt-5">@include('livewire.admin.tours.partials.costing')</div>
+                </details>
+            @endif
+        </div>
 
         <section class="tour-editor-card space-y-3">
             <h2>Tour record</h2>

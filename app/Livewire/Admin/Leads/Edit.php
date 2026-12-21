@@ -9,6 +9,8 @@ use App\Models\Attachment;
 use App\Models\Lead;
 use App\Models\Tour;
 use App\Models\User;
+use App\Services\TourBookingPricing;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -51,6 +53,10 @@ class Edit extends Component
 
     public ?int $tour_id = null;
 
+    public array $room_plan = [];
+
+    public ?string $selected_pricing_option = null;
+
     public ?int $assigned_to = null;
 
     public ?int $assigned_operator = null;
@@ -86,6 +92,8 @@ class Edit extends Component
             'is_group_lead' => (bool) $this->lead->is_group_lead,
             'is_cruise_lead' => (bool) $this->lead->is_cruise_lead,
             'tour_id' => $this->lead->tour_id,
+            'room_plan' => $this->lead->room_plan ?? [],
+            'selected_pricing_option' => $this->lead->selected_pricing_option,
             'assigned_to' => $this->lead->assigned_to,
             'assigned_operator' => $this->lead->assigned_operator,
             'air_ticket_status' => $this->lead->air_ticket_status ?: ServiceStatus::PENDING->value,
@@ -116,11 +124,51 @@ class Edit extends Component
         return auth()->user()->isAdmin();
     }
 
+    public function addRoom(): void
+    {
+        abort_unless($this->canEditDetails(), 403);
+        if (count($this->room_plan) < 20) {
+            $this->room_plan[] = ['room_category' => '', 'adults' => 1, 'child_with_bed' => 0, 'child_without_bed' => 0, 'child_under_3' => 0, 'infant' => 0];
+        }
+    }
+
+    public function removeRoom(int $index): void
+    {
+        abort_unless($this->canEditDetails(), 403);
+        unset($this->room_plan[$index]);
+        $this->room_plan = array_values($this->room_plan);
+    }
+
+    public function roomQuote(): ?array
+    {
+        if (! $this->tour_id || $this->room_plan === []) {
+            return null;
+        }
+        try {
+            $tour = Tour::find($this->tour_id);
+
+            return $tour ? app(TourBookingPricing::class)->quote($tour, $this->room_plan, (int) $this->number_of_adults, (int) $this->number_of_children, (int) $this->number_of_infants, $this->selected_pricing_option) : null;
+        } catch (ValidationException) {
+            return null;
+        }
+    }
+
     public function save()
     {
         $data = [];
         if ($this->canEditDetails()) {
             $data += $this->validate(['customer_name' => ['required', 'string', 'max:255'], 'platform' => ['required', 'in:'.implode(',', array_column(Platform::cases(), 'value'))], 'contact_method' => ['nullable', 'string', 'max:32'], 'contact_value' => ['nullable', 'string', 'max:255'], 'destination' => ['nullable', 'string', 'max:255'], 'tour' => ['nullable', 'string', 'max:255'], 'message' => ['nullable', 'string', 'max:10000'], 'priority' => ['required', 'in:'.implode(',', array_column(Priority::cases(), 'value'))], 'arrival_date' => ['nullable', 'date'], 'depature_date' => ['nullable', 'date', 'after_or_equal:arrival_date'], 'number_of_adults' => ['required', 'integer', 'min:1'], 'number_of_children' => ['required', 'integer', 'min:0'], 'number_of_infants' => ['required', 'integer', 'min:0'], 'is_group_lead' => ['boolean'], 'is_cruise_lead' => ['boolean'], 'tour_id' => ['nullable', 'exists:tours,id']]);
+            $data += $this->validate([
+                'room_plan' => ['array', 'list', 'max:20'],
+                'room_plan.*' => ['array:room_category,adults,child_with_bed,child_without_bed,child_under_3,infant'],
+                'room_plan.*.room_category' => ['nullable', 'string', 'max:100'],
+                'room_plan.*.adults' => ['required', 'integer', 'between:1,3'],
+                'room_plan.*.child_with_bed' => ['required', 'integer', 'min:0'],
+                'room_plan.*.child_without_bed' => ['required', 'integer', 'min:0'],
+                'room_plan.*.child_under_3' => ['sometimes', 'integer', 'min:0'],
+                'room_plan.*.infant' => ['required', 'integer', 'min:0'],
+                'selected_pricing_option' => ['nullable', 'string', 'max:36'],
+            ]);
         }
         if ($this->canEditServices()) {
             $data += $this->validate(['air_ticket_status' => ['required', 'in:'.implode(',', array_column(ServiceStatus::cases(), 'value'))], 'hotel_status' => ['required', 'in:'.implode(',', array_column(ServiceStatus::cases(), 'value'))], 'visa_status' => ['required', 'in:'.implode(',', array_column(ServiceStatus::cases(), 'value'))], 'land_package_status' => ['required', 'in:'.implode(',', array_column(ServiceStatus::cases(), 'value'))]]);
@@ -142,6 +190,20 @@ class Edit extends Component
                         'tour_id' => 'This custom tour already belongs to another lead.',
                     ]);
                 }
+                if ($data['room_plan'] !== []) {
+                    app(TourBookingPricing::class)->quote($tour, $data['room_plan'], $data['number_of_adults'], $data['number_of_children'], $data['number_of_infants'], $data['selected_pricing_option']);
+                }
+            } elseif (($data['room_plan'] ?? []) !== []) {
+                throw ValidationException::withMessages(['room_plan' => 'Select a tour before adding rooms.']);
+            }
+            if ($this->canEditDetails() && $lead->booking_price_snapshot
+                && ($lead->tour_id != ($data['tour_id'] ?? null)
+                    || $lead->number_of_adults != ($data['number_of_adults'] ?? null)
+                    || $lead->number_of_children != ($data['number_of_children'] ?? null)
+                    || $lead->number_of_infants != ($data['number_of_infants'] ?? null)
+                    || $lead->selected_pricing_option != ($data['selected_pricing_option'] ?? null)
+                    || $lead->room_plan != ($data['room_plan'] ?? null))) {
+                throw ValidationException::withMessages(['room_plan' => 'This booking has confirmed prices. A separate amendment is needed to change its travellers or rooms.']);
             }
             $lead->update($data);
         });

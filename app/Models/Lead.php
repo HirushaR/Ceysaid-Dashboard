@@ -48,6 +48,9 @@ class Lead extends Model
         'archived_by',
         'is_group_lead',
         'tour_id',
+        'room_plan',
+        'booking_price_snapshot',
+        'selected_pricing_option',
         'is_cruise_lead',
         'is_other_lead',
         'other_lead_status',
@@ -58,6 +61,8 @@ class Lead extends Model
 
     protected $casts = [
         'tour_details' => 'array',
+        'room_plan' => 'array',
+        'booking_price_snapshot' => 'array',
         'arrival_date' => 'date',
         'depature_date' => 'date',
         'created_at' => 'datetime',
@@ -81,6 +86,11 @@ class Lead extends Model
         return (int) ($this->number_of_adults ?? 0)
             + (int) ($this->number_of_children ?? 0)
             + (int) ($this->number_of_infants ?? 0);
+    }
+
+    public function getOccupiedSeatsAttribute(): int
+    {
+        return (int) ($this->number_of_adults ?? 0) + (int) ($this->number_of_children ?? 0);
     }
 
     public function customer()

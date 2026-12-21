@@ -31,6 +31,12 @@
         .price { border-collapse: collapse; width: 100%; page-break-inside: avoid; }
         .price th, .price td { border: 1px solid #b2a58f; padding: 5pt 6pt; text-align: left; }
         .price th { background: #f8e9ce; }
+        .option-card { border: 1px solid #b2a58f; margin: 8pt 0 12pt; }
+        .option-card .travel-table, .option-card .price { margin: 0; }
+        .option-heading { background: #163e58; color: white; padding: 7pt 8pt; page-break-after: avoid; }
+        .option-heading strong { display: block; font-size: 11pt; }
+        .option-heading span { display: block; font-size: 8pt; margin-top: 2pt; }
+        .option-price-heading { background: #ffdc72; color: #171717; font-weight: bold; text-transform: uppercase; padding: 5pt 6pt; page-break-after: avoid; }
         .itinerary-day { border: 1px solid #c4a78f; margin: 0 0 9pt; }
         .itinerary-day-compact { page-break-inside: avoid; }
         .itinerary-day-body { padding: 6pt 8pt; }
@@ -119,18 +125,27 @@
             @if($nights !== null && $nights >= 0)
                 {{ $nights }} {{ Str::plural('night', $nights) }} / {{ $nights + 1 }} {{ Str::plural('day', $nights + 1) }} &nbsp; · &nbsp;
             @endif
-            {{ $tour->departure_date?->format('d M Y') }}@if($tour->return_date) to {{ $tour->return_date->format('d M Y') }}@endif
+            @if(count($tour->pricing_options ?? []) > 1)
+                Travel dates vary by option
+            @else
+                {{ $tour->departure_date?->format('d M Y') }}@if($tour->return_date) to {{ $tour->return_date->format('d M Y') }}@endif
+            @endif
         </p>
         <p>{{ $tour->tour_code }}</p>
         @if(filled($details['valid_until'] ?? null))
             <p>Quotation valid until {{ \Illuminate\Support\Carbon::parse($details['valid_until'])->format('d M Y') }}</p>
         @endif
-        @if($tour->status === \App\Enums\TourStatus::Draft || ($tour->costing && empty($tour->costing['confirmed'])))
+        @if($tour->status === \App\Enums\TourStatus::Draft || $tour->supplierRatesNeedConfirmation())
             <p class="status">Draft quotation · Subject to availability</p>
         @endif
     </div>
 
+    @if($tour->pricing_options)
+        @include('pdf.tour-pricing-options')
+    @endif
+
     @foreach(['flights' => ['Flight details', 'flight_rows'], 'hotels' => ['Hotel details', 'hotel_rows']] as $key => [$heading, $rowsKey])
+        @continue($key === 'flights' && $tour->pricing_options)
         @php($legacyNotes = $key === 'flights' ? ($details['flights'] ?? null) : null)
         @if(!empty($details[$rowsKey]) || filled($legacyNotes))
             <h2>{{ $heading }}</h2>
@@ -152,15 +167,21 @@
         @endif
     @endif
 
-    @if($tour->package_price > 0)
+    @if(!$tour->pricing_options && ($tour->package_price > 0 || !empty($tour->price_tiers)))
         <h2>Package cost</h2>
         <table class="price">
             <thead><tr><th scope="col">Price basis</th><th scope="col">Cash price</th><th scope="col">Normal price</th></tr></thead>
-            <tbody><tr>
-                <td>Per traveller</td>
-                <td>{{ $tour->currency }} {{ number_format($tour->cashPrice(), 2) }}</td>
-                <td>{{ $tour->currency }} {{ number_format($tour->normalPrice(), 2) }}</td>
-            </tr></tbody>
+            <tbody>
+                @if($tour->currency === 'LKR' && $tour->price_tiers)
+                    @foreach(\App\Models\Tour::PRICE_TIERS as $category => $label)
+                        @if(($cash = $tour->cashPriceFor($category)) !== null)
+                            <tr><td>{{ $label }}</td><td>LKR {{ number_format($cash, 2) }}</td><td>LKR {{ number_format(\App\Models\Tour::normalPriceFromCash($cash), 2) }}</td></tr>
+                        @endif
+                    @endforeach
+                @else
+                    <tr><td>Per traveller</td><td>{{ $tour->currency }} {{ number_format($tour->cashPrice(), 2) }}</td><td>{{ $tour->currency }} {{ number_format($tour->normalPrice(), 2) }}</td></tr>
+                @endif
+            </tbody>
         </table>
     @endif
 

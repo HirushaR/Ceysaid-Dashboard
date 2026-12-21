@@ -27,6 +27,44 @@ class Tour extends Model
 
     private const NORMAL_PRICE_MULTIPLIER = 1.04;
 
+    public const PRICE_TIERS = [
+        'adult_single' => 'Adult single',
+        'adult_double' => 'Adult double',
+        'adult_triple' => 'Adult triple',
+        'child_with_bed' => 'Child with bed',
+        'child_without_bed' => 'Child without bed',
+        'child_under_3' => 'Child below 3',
+        'infant' => 'Infant',
+    ];
+
+    public function pricingOption(?string $optionId): ?array
+    {
+        if (! $optionId) {
+            return null;
+        }
+
+        foreach ($this->pricing_options ?? [] as $option) {
+            if (($option['id'] ?? null) === $optionId) {
+                return $option;
+            }
+        }
+
+        return null;
+    }
+
+    public function cashPriceFor(string $category, ?string $optionId = null): ?float
+    {
+        $option = $this->pricingOption($optionId);
+        $price = $optionId ? ($option['prices'][$category] ?? null) : ($this->price_tiers[$category] ?? null);
+        if ($price !== null && $price !== '') {
+            return (float) $price;
+        }
+
+        return ! $optionId && $category === 'adult_double' && (float) $this->package_price > 0
+            ? $this->cashPrice()
+            : null;
+    }
+
     public static function normalPriceFromCash(float $cashPrice): float
     {
         return round($cashPrice * self::NORMAL_PRICE_MULTIPLIER, 2);
@@ -45,6 +83,21 @@ class Tour extends Model
     public function normalPrice(): float
     {
         return self::normalPriceFromCash($this->cashPrice());
+    }
+
+    public function supplierRatesNeedConfirmation(): bool
+    {
+        if ($this->pricing_options) {
+            foreach ($this->pricing_options as $option) {
+                if (! empty($option['supplier_lines']) && empty($option['supplier_confirmed'])) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return (bool) $this->costing && empty($this->costing['confirmed']);
     }
 
     public const TYPES = [
@@ -69,11 +122,15 @@ class Tour extends Model
         'notes',
         'planning_details',
         'costing',
+        'price_tiers',
+        'pricing_options',
     ];
 
     protected $casts = [
         'planning_details' => 'array',
         'costing' => 'array',
+        'price_tiers' => 'array',
+        'pricing_options' => 'array',
         'departure_date' => 'date',
         'return_date' => 'date',
         'package_price' => 'decimal:2',
@@ -114,12 +171,12 @@ class Tour extends Model
     public function getBookedSeatsAttribute(): int
     {
         if ($this->relationLoaded('leads')) {
-            return (int) $this->leads->sum(fn (Lead $lead) => $lead->booked_pax);
+            return (int) $this->leads->sum(fn (Lead $lead) => $lead->occupied_seats);
         }
 
         return (int) $this->leads()
             ->sum(\Illuminate\Support\Facades\DB::raw(
-                'COALESCE(number_of_adults, 0) + COALESCE(number_of_children, 0) + COALESCE(number_of_infants, 0)'
+                'COALESCE(number_of_adults, 0) + COALESCE(number_of_children, 0)'
             ));
     }
 
@@ -139,7 +196,10 @@ class Tour extends Model
 
     public function getExpectedSalesAttribute(): float
     {
-        return round((float) $this->package_price * $this->booked_seats, 2);
+        $leads = $this->relationLoaded('leads') ? $this->leads : $this->leads()->get();
+
+        return round($leads->sum(fn (Lead $lead) => $lead->booking_price_snapshot['normal_total']
+            ?? ((float) $this->package_price * $lead->occupied_seats)), 2);
     }
 
     public function scopeReusableSource(Builder $query, string $library): Builder

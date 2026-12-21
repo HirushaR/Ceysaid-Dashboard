@@ -1,6 +1,6 @@
 <section class="tour-editor-card space-y-4">
     <h2 class="text-lg font-semibold">Internal costing</h2>
-    <p class="text-sm text-slate-500">Enter supplier prices in the vendor’s currency and a fixed LKR markup per person. The normal selling price is 4% above the cash price.</p>
+    <p class="text-sm text-slate-500">Enter supplier prices in the vendor’s currency and a fixed LKR markup for the adult double reference price. Set the selling price for each traveller category below. The normal price is 4% above the cash price.</p>
     @if(!empty($costing['lines']))
         <div class="overflow-x-auto">
             <table class="w-full text-left text-sm">
@@ -49,13 +49,13 @@
             <div><label class="form-label" for="cost-confirmed">Supplier rate check</label><select id="cost-confirmed" wire:model.boolean="costing.confirmed" class="form-input"><option value="0">Pending reconfirmation</option><option value="1">Rates reconfirmed</option></select></div>
         </div>
         @php
-            $travellers = $builderLead?->booked_pax ?? (int) $seat_capacity;
+            $travellers = $builderLead?->occupied_seats ?? (int) $seat_capacity;
             $totals = $this->costingTotals($travellers);
-            $metrics = ['cost' => 'Cost per person', 'cash' => 'Cash price per person', 'sell' => 'Normal selling price per person'];
+            $metrics = ['cost' => 'Reference cost per person', 'cash' => 'Reference cash price', 'sell' => 'Reference normal price'];
             if ($travellers > 0) {
                 $metrics += $builderLead
-                    ? ['total' => 'Group selling price', 'profit' => 'Group gross profit']
-                    : ['total' => 'Selling price at capacity', 'profit' => 'Gross profit at capacity'];
+                    ? ['total' => 'Reference group estimate', 'profit' => 'Reference group margin']
+                    : ['total' => 'Reference sale at capacity', 'profit' => 'Reference margin at capacity'];
             }
         @endphp
         <div class="grid grid-cols-2 gap-4 lg:grid-cols-5" aria-live="polite">

@@ -9,6 +9,10 @@ use App\Models\Lead;
 use App\Models\Tour;
 use App\Models\TourDestination;
 use App\Models\User;
+use App\Enums\LeadStatus;
+use App\Services\LeadWorkflowService;
+use App\Services\TourBookingPricing;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -16,6 +20,153 @@ use Tests\TestCase;
 class TourPlanningTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_airline_options_have_separate_flights_prices_and_booking_selection(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin);
+        $component = Livewire::test(Create::class)
+            ->set('name', 'Malaysia five day tour')
+            ->set('departure_date', '2027-03-18')
+            ->call('addPricingOption')
+            ->set('pricing_options.0.name', 'FitsAir · 20 kg + 7 kg')
+            ->set('pricing_options.0.prices.adult_double', 149000)
+            ->set('pricing_options.0.prices.child_under_3', 95000)
+            ->call('addOptionFlight', 0)
+            ->set('pricing_options.0.flight_rows.0.flight_number', '8D721')
+            ->set('pricing_options.0.flight_rows.0.sector', 'Colombo to Kuala Lumpur')
+            ->call('copyPricingOption', 0)
+            ->set('pricing_options.1.name', 'Air Asia · 20 kg + 7 kg')
+            ->set('pricing_options.1.prices.adult_double', 169000)
+            ->set('pricing_options.1.prices.child_under_3', 110000)
+            ->set('pricing_options.1.prices.infant', 45000)
+            ->call('addOptionFlight', 1)
+            ->set('pricing_options.1.flight_rows.0.flight_number', 'AK46')
+            ->call('addOptionSupplierLine', 1)
+            ->set('pricing_options.1.supplier_lines.0.description', 'Airfare')
+            ->set('pricing_options.1.supplier_lines.0.category', 'adult_double')
+            ->set('pricing_options.1.supplier_lines.0.rate', 100)
+            ->call('save')->assertHasErrors('pricing_options.1.exchange_rates.USD')
+            ->set('pricing_options.1.exchange_rates.USD', 300)
+            ->assertSee('139,000.00')
+            ->call('save');
+        $component->assertHasNoErrors();
+
+        $tour = Tour::where('name', 'Malaysia five day tour')->sole();
+        $this->assertSame([0, 1], array_keys($tour->pricing_options));
+        $this->assertCount(2, $tour->pricing_options);
+        $this->assertSame('149000.00', $tour->package_price);
+        $this->view('pdf.tour-pack', ['tour' => $tour])
+            ->assertSee('FitsAir')->assertSee('Air Asia')->assertSee('8D721')
+            ->assertSee('AK46')->assertSee('Child below 3')->assertSee('175,760.00');
+        $this->get(route('admin.tours.pack', $tour))->assertConflict();
+        Livewire::test(\App\Livewire\Admin\Tours\Edit::class, ['tour' => $tour])
+            ->set('pricing_options.1.supplier_confirmed', true)
+            ->call('save')->assertHasNoErrors();
+        $this->get(route('admin.tours.pack', $tour))->assertOk();
+
+        $lead = Lead::factory()->create([
+            'tour_id' => $tour->id, 'status' => LeadStatus::SENT_TO_CUSTOMER->value,
+            'number_of_adults' => 2, 'number_of_children' => 1, 'number_of_infants' => 1,
+        ]);
+        Livewire::test(EditLead::class, ['lead' => $lead])
+            ->set('selected_pricing_option', $tour->pricing_options[1]['id'])
+            ->set('room_plan', [['room_category' => 'Twin', 'adults' => 2, 'child_with_bed' => 0, 'child_without_bed' => 0, 'child_under_3' => 1, 'infant' => 1]])
+            ->call('save')->assertHasNoErrors();
+
+        $confirmed = app(LeadWorkflowService::class)->transition($lead, LeadStatus::CONFIRMED, $admin);
+        $this->assertSame('Air Asia · 20 kg + 7 kg', $confirmed->booking_price_snapshot['pricing_option_name']);
+        $this->assertSame(493000, $confirmed->booking_price_snapshot['cash_total']);
+        $this->assertSame(3, $confirmed->occupied_seats);
+    }
+
+    public function test_separate_traveller_prices_appear_in_the_pdf_and_copy_to_a_new_tour(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+
+        Livewire::test(Create::class)
+            ->set('name', 'Family Bangkok tour')
+            ->set('departure_date', '2027-02-15')
+            ->set('package_price', 110400)
+            ->set('price_tiers.adult_double', 110400)
+            ->set('price_tiers.adult_triple', 99000)
+            ->set('price_tiers.adult_single', 145000)
+            ->set('price_tiers.child_with_bed', 80000)
+            ->set('price_tiers.child_without_bed', 60000)
+            ->set('price_tiers.infant', 10000)
+            ->call('save')->assertHasNoErrors();
+
+        $tour = Tour::where('name', 'Family Bangkok tour')->sole();
+        $this->assertSame(99000.0, $tour->cashPriceFor('adult_triple'));
+        $this->view('pdf.tour-pack', ['tour' => $tour])
+            ->assertSee('Adult triple')->assertSee('102,960.00')
+            ->assertSee('Child without bed')->assertSee('62,400.00');
+
+        Livewire::withQueryParams(['copy' => $tour->id])->test(Create::class)
+            ->assertSet('price_tiers.adult_triple', 99000)
+            ->set('departure_date', '2027-03-15')
+            ->call('save')->assertHasNoErrors();
+        $this->assertDatabaseCount('tours', 2);
+    }
+
+    public function test_room_allocation_prices_and_freezes_a_booking_without_counting_infant_as_a_seat(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin);
+        $tour = Tour::factory()->create([
+            'package_price' => 104000,
+            'seat_capacity' => 4,
+            'price_tiers' => ['adult_single' => 150000, 'adult_double' => 100000, 'adult_triple' => 90000, 'child_with_bed' => 70000, 'child_without_bed' => 50000, 'infant' => 10000],
+        ]);
+        $lead = Lead::factory()->create([
+            'tour_id' => $tour->id, 'status' => LeadStatus::SENT_TO_CUSTOMER->value,
+            'number_of_adults' => 3, 'number_of_children' => 2, 'number_of_infants' => 1,
+        ]);
+        $rooms = [
+            ['room_category' => 'Twin', 'adults' => 2, 'child_with_bed' => 1, 'child_without_bed' => 0, 'infant' => 1],
+            ['room_category' => 'Single', 'adults' => 1, 'child_with_bed' => 0, 'child_without_bed' => 1, 'infant' => 0],
+        ];
+        $quote = app(TourBookingPricing::class)->quote($tour, $rooms, 3, 2, 1);
+        $this->assertSame(480000.0, $quote['cash_total']);
+        $this->assertSame(499200.0, $quote['normal_total']);
+        $this->assertSame(5, $quote['occupied_seats']);
+
+        Livewire::test(EditLead::class, ['lead' => $lead])->set('room_plan', $rooms)->call('save')->assertHasNoErrors();
+        $this->assertSame(5, $tour->fresh()->booked_seats);
+        $this->assertSame(6, $lead->fresh()->booked_pax);
+
+        $confirmed = app(LeadWorkflowService::class)->transition($lead, LeadStatus::CONFIRMED, $admin);
+        $this->assertSame(499200, $confirmed->booking_price_snapshot['normal_total']);
+        $tour->update(['price_tiers' => ['adult_single' => 200000]]);
+        $this->assertSame(499200, $confirmed->fresh()->booking_price_snapshot['normal_total']);
+        Livewire::withQueryParams(['lead' => $lead->id])
+            ->test(\App\Livewire\Admin\Invoices\Create::class)
+            ->assertSet('lines.0.quantity', 1)
+            ->assertSet('lines.0.rate', 156000);
+        Livewire::test(EditLead::class, ['lead' => $confirmed])
+            ->set('number_of_infants', 2)
+            ->call('save')
+            ->assertHasErrors('room_plan');
+    }
+
+    public function test_room_allocation_requires_matching_party_and_a_price_for_each_used_category(): void
+    {
+        $tour = Tour::factory()->create(['price_tiers' => ['adult_double' => 100000]]);
+        $rooms = [['room_category' => '', 'adults' => 2, 'child_with_bed' => 0, 'child_without_bed' => 1, 'infant' => 0]];
+
+        try {
+            app(TourBookingPricing::class)->quote($tour, $rooms, 2, 0, 0);
+            $this->fail('Mismatched room allocation was accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('room_plan', $exception->errors());
+        }
+        try {
+            app(TourBookingPricing::class)->quote($tour, $rooms, 2, 1, 0);
+            $this->fail('Missing child price was accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('room_plan', $exception->errors());
+        }
+    }
 
     public function test_copying_a_tour_creates_an_independent_draft(): void
     {
@@ -138,7 +289,7 @@ class TourPlanningTest extends TestCase
             ->assertSee('Standard packages')
             ->assertSee('Create new tour')
             ->assertSee($source->name);
-        $this->get(route('admin.tours.create'))->assertOk()->assertSee('Internal costing');
+        $this->get(route('admin.tours.create'))->assertOk()->assertSee('Flight and price options');
 
         Livewire::withQueryParams(['copy' => $source->id])
             ->test(Create::class)

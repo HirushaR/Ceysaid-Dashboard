@@ -83,6 +83,8 @@ class Create extends Component
                 $this->loadCosting($source->costing);
                 $this->costing['confirmed'] = false;
             }
+            $this->price_tiers = $source->price_tiers ?? [];
+            $this->loadPricingOptions($source);
             $this->status = TourStatus::Draft->value;
         }
 
@@ -101,6 +103,7 @@ class Create extends Component
 
     public function save(TourCodeGenerator $codes)
     {
+        $this->normalizePricingOptions();
         if ($this->leadId === null) {
             Gate::authorize('create', Tour::class);
         }
@@ -164,6 +167,7 @@ class Create extends Component
 
     public function render()
     {
+        $this->normalizePricingOptions();
         $lead = $this->leadId ? Lead::findOrFail($this->leadId) : null;
         if ($lead) {
             Gate::authorize('planForLead', [Tour::class, $lead]);

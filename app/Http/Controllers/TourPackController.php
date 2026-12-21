@@ -25,7 +25,7 @@ class TourPackController extends Controller
     {
         Gate::authorize('downloadPack', $tour);
 
-        abort_if(! request()->boolean('preview') && $tour->costing && empty($tour->costing['confirmed']), 409, 'Reconfirm supplier rates before downloading this tour pack.');
+        abort_if(! request()->boolean('preview') && $tour->supplierRatesNeedConfirmation(), 409, 'Reconfirm supplier rates before downloading this tour pack.');
 
         $pdf = Pdf::loadView('pdf.tour-pack', ['tour' => $tour]);
         $filename = (Str::slug($tour->tour_code) ?: 'tour-'.$tour->id).'.pdf';

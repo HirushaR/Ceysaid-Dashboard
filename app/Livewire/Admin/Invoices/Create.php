@@ -36,6 +36,23 @@ class Create extends Component
         $this->invoice_date = now()->toDateString();
         $this->due_date = now()->toDateString();
         $this->lead_id = request()->integer('lead') ?: null;
+        if ($this->lead_id) {
+            $lead = Lead::find($this->lead_id);
+            if ($lead && ! $u->canViewAllInvoices() && ($u->isSales() || $u->isOperation()) && ! $u->hasLeadAssigned($lead)) {
+                abort(403);
+            }
+            if ($lead?->booking_price_snapshot && $lead->booking_price_snapshot['rates']) {
+                $this->lines = [];
+                foreach ($lead->booking_price_snapshot['rates'] as $category => $rate) {
+                    $this->lines[] = [
+                        'description' => 'Tour package – '.(\App\Models\Tour::PRICE_TIERS[$category] ?? str($category)->headline()),
+                        'customer_details' => trim(($lead->tourMaster?->name ?? '').' · '.($lead->booking_price_snapshot['pricing_option_name'] ?? ''), ' ·'),
+                        'quantity' => $rate['count'],
+                        'rate' => $rate['normal'],
+                    ];
+                }
+            }
+        }
     }
 
     public function addLine(): void

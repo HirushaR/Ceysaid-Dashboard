@@ -52,6 +52,8 @@ class Edit extends Component
         }
         $this->package_price = $this->tour->cashPrice();
         $this->loadCosting($this->tour->costing);
+        $this->price_tiers = $this->tour->price_tiers ?? [];
+        $this->loadPricingOptions($this->tour);
         $this->planning_details = $this->tour->planning_details ?? [];
         unset($this->planning_details['featured_image'], $this->planning_details['featured_image_disk']);
         $this->loadItinerary();
@@ -63,6 +65,7 @@ class Edit extends Component
 
     public function save()
     {
+        $this->normalizePricingOptions();
         Gate::authorize('update', $this->tour);
         $data = $this->applyCosting($this->validate([
             'tour_code' => ['required', 'string', 'max:50', Rule::unique('tours')->ignore($this->tour)],
@@ -121,6 +124,7 @@ class Edit extends Component
 
     public function render()
     {
+        $this->normalizePricingOptions();
         Gate::authorize('update', $this->tour);
 
         $user = auth()->user();

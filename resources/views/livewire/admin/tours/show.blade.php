@@ -4,7 +4,7 @@
             <a href="{{ route('admin.tours.create', ['copy' => $tour->id]) }}" class="btn-secondary">Duplicate tour</a>
         @endcan
         <a href="{{ route('admin.tours.pack', [$tour, 'preview' => 1]) }}" class="btn-secondary" target="_blank" rel="noopener">Preview customer PDF</a>
-        @if(!$tour->costing || !empty($tour->costing['confirmed']))
+        @if(!$tour->supplierRatesNeedConfirmation())
             <a href="{{ route('admin.tours.pack', $tour) }}" class="btn-secondary">Download tour PDF</a>
         @endif
         @if($summary !== null)

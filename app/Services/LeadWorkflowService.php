@@ -69,6 +69,18 @@ class LeadWorkflowService
             }
 
             $changes = ['status' => $to->value];
+            if ($to === LeadStatus::CONFIRMED && $lead->tour_id && $lead->booking_price_snapshot === null) {
+                $tour = $lead->tourMaster;
+                if (($tour->price_tiers || $tour->pricing_options) && ! $lead->room_plan) {
+                    throw ValidationException::withMessages(['room_plan' => 'Add the customer room plan before confirming this priced tour.']);
+                }
+                if ($lead->room_plan) {
+                    $changes['booking_price_snapshot'] = app(TourBookingPricing::class)->quote(
+                        $tour, $lead->room_plan, (int) $lead->number_of_adults,
+                        (int) $lead->number_of_children, (int) $lead->number_of_infants, $lead->selected_pricing_option,
+                    );
+                }
+            }
             if ($to === LeadStatus::ASSIGNED_TO_SALES) {
                 $changes['assigned_to'] = $actor->id;
             }

@@ -55,7 +55,7 @@ class TourPolicy
     public function update(User $user, Tour $tour): bool
     {
         return $this->create($user)
-            || $this->ownsLeadDraft($user, $tour)
+            || $user->isOperation()
             || ($user->isSales() && $tour->leads()->forSalesTourEditing($user)->exists());
     }
 
@@ -64,10 +64,4 @@ class TourPolicy
         return $this->view($user, $tour);
     }
 
-    private function ownsLeadDraft(User $user, Tour $tour): bool
-    {
-        return $user->isOperation() && $tour->tour_type === 'custom'
-            && $tour->status === \App\Enums\TourStatus::Draft
-            && $tour->leads()->where('assigned_operator', $user->id)->exists();
-    }
 }

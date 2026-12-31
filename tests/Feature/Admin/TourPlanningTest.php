@@ -586,7 +586,13 @@ class TourPlanningTest extends TestCase
             ->assertDontSee('Unrelated booking')
             ->assertDontSee('Common vendor bills');
         $this->get(route('admin.tours.pack', [$departed, 'preview' => 1]))->assertOk();
-        $this->get(route('admin.tours.edit', $departed))->assertForbidden();
+        $this->get(route('admin.tours.edit', $departed))->assertOk();
+        Livewire::test(\App\Livewire\Admin\Tours\Edit::class, ['tour' => $departed])
+            ->set('name', 'Updated by operations')
+            ->set('status', TourStatus::Open->value)
+            ->call('save')->assertHasNoErrors();
+        $this->assertSame('Updated by operations', $departed->fresh()->name);
+        $this->assertSame(TourStatus::Open, $departed->fresh()->status);
         $this->get(route('admin.tours.create'))->assertForbidden();
         $this->get(route('admin.leads.tour-builder', $lead))->assertOk()->assertSee($open->name);
         $this->get(route('admin.tours.create', ['lead' => $lead->id, 'copy' => $open->id, 'library' => 'history']))->assertOk();
@@ -610,7 +616,7 @@ class TourPlanningTest extends TestCase
             ->set('status', TourStatus::Open->value)
             ->call('save')->assertHasNoErrors();
         $this->assertSame('Revised arrival', $tour->fresh()->planning_details['itinerary_days'][0]['title']);
-        $this->assertSame(TourStatus::Draft, $tour->fresh()->status);
+        $this->assertSame(TourStatus::Open, $tour->fresh()->status);
         $this->get(route('admin.tours.edit', $unrelated))->assertForbidden();
         $this->get(route('admin.tours.index'))->assertForbidden();
         $this->get(route('admin.tours.show', $unrelated))->assertForbidden();

@@ -90,7 +90,7 @@ class Edit extends Component
         }
         $operations = auth()->user()->isOperation();
         if (Gate::denies('create', Tour::class)) {
-            unset($data['tour_code'], $data['tour_type'], $data['status']);
+            unset($data['tour_code'], $data['tour_type']);
         }
         unset($data['featuredImage'], $data['removeFeaturedImage']);
         $data = $this->applyItinerary($data);
